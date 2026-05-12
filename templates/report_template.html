@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ ticker }} 交易分析報告 | {{ date }}</title>
+    <script src="https://cdn.plot.ly/plotly-2.35.0.min.js"></script>
+    <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+    <header>
+        <div class="container-full">
+            <div class="header-content">
+                <div class="logo">TradingAgents</div>
+                <div class="header-meta">{{ date }}</div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Sidebar Navigation -->
+    <nav class="sidebar" id="sidebar">
+        <div class="sidebar-title">目錄</div>
+        <a href="#hero" class="sidebar-link active">總覽</a>
+        <a href="#section-summary" class="sidebar-link">執行摘要</a>
+        <a href="#section-technical" class="sidebar-link">技術分析</a>
+        <a href="#section-fundamentals" class="sidebar-link">基本面分析</a>
+        <a href="#section-news" class="sidebar-link">新聞與情緒</a>
+        <a href="#section-debate" class="sidebar-link">投資辯論</a>
+        <a href="#section-trader" class="sidebar-link">交易決策</a>
+        <a href="#section-risk" class="sidebar-link">風險評估</a>
+    </nav>
+
+    <main class="main-content">
+        <!-- Hero: Ticker + Price + Decision + K-line + Summary — all above the fold -->
+        <section class="hero" id="hero">
+            <div class="hero-top">
+                <div class="hero-info">
+                    <div class="hero-ticker">{{ ticker }}</div>
+                    <div class="hero-price">${{ latest_close }}</div>
+                    <div class="decision-badge {{ decision_class }}">{{ final_decision }}</div>
+                </div>
+                {% if fundamentals %}
+                <div class="hero-metrics">
+                    {% if fundamentals.market_cap %}<div class="hero-metric"><span class="hm-label">市值</span><span class="hm-value">${{ "{:,.0f}".format(fundamentals.market_cap / 1e9) }}B</span></div>{% endif %}
+                    {% if fundamentals.pe_ratio_ttm %}<div class="hero-metric"><span class="hm-label">P/E</span><span class="hm-value">{{ "%.1f"|format(fundamentals.pe_ratio_ttm) }}x</span></div>{% endif %}
+                    {% if fundamentals.eps_ttm %}<div class="hero-metric"><span class="hm-label">EPS</span><span class="hm-value">${{ "%.2f"|format(fundamentals.eps_ttm) }}</span></div>{% endif %}
+                    {% if fundamentals.beta %}<div class="hero-metric"><span class="hm-label">Beta</span><span class="hm-value">{{ "%.2f"|format(fundamentals.beta) }}</span></div>{% endif %}
+                </div>
+                {% endif %}
+            </div>
+            {% if price_chart %}
+            <div id="hero-price-chart" class="chart hero-chart"></div>
+            {% endif %}
+            {% if executive_summary %}
+            <div class="hero-summary">
+                <h2>執行摘要</h2>
+                <div class="summary-content">{{ executive_summary }}</div>
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- Executive Summary (anchor for sidebar) -->
+        <div id="section-summary" class="scroll-anchor"></div>
+
+        <!-- Technical Analysis -->
+        <div id="section-technical" class="scroll-anchor"></div>
+        <section class="card">
+            <h2>技術分析</h2>
+            {% if technical_chart %}
+            <h3>技術指標疊加圖</h3>
+            <div id="technical-chart" class="chart"></div>
+            {% endif %}
+            {% if macd_chart %}
+            <h3>MACD</h3>
+            <div id="macd-chart" class="chart"></div>
+            {% endif %}
+            {% if rsi_chart %}
+            <h3>RSI</h3>
+            <div id="rsi-chart" class="chart"></div>
+            {% endif %}
+            <div class="report-text">{{ market_report }}</div>
+        </section>
+
+        <!-- Fundamentals -->
+        <div id="section-fundamentals" class="scroll-anchor"></div>
+        <section class="card">
+            <h2>基本面分析</h2>
+            {% if fundamentals %}
+            <div class="metrics-grid">
+                {% if fundamentals.market_cap %}<div class="metric"><span class="metric-label">市值</span><span class="metric-value">${{ "{:,.0f}".format(fundamentals.market_cap / 1e9) }}B</span></div>{% endif %}
+                {% if fundamentals.pe_ratio_ttm %}<div class="metric"><span class="metric-label">本益比 (TTM)</span><span class="metric-value">{{ "%.1f"|format(fundamentals.pe_ratio_ttm) }}x</span></div>{% endif %}
+                {% if fundamentals.forward_pe %}<div class="metric"><span class="metric-label">預估本益比</span><span class="metric-value">{{ "%.1f"|format(fundamentals.forward_pe) }}x</span></div>{% endif %}
+                {% if fundamentals.eps_ttm %}<div class="metric"><span class="metric-label">每股盈餘</span><span class="metric-value">${{ "%.2f"|format(fundamentals.eps_ttm) }}</span></div>{% endif %}
+                {% if fundamentals.dividend_yield is defined and fundamentals.dividend_yield is not none %}<div class="metric"><span class="metric-label">殖利率</span><span class="metric-value">{% if fundamentals.dividend_yield > 1 %}{{ "%.2f"|format(fundamentals.dividend_yield) }}%{% else %}{{ "%.2f"|format(fundamentals.dividend_yield * 100) }}%{% endif %}</span></div>{% endif %}
+                {% if fundamentals.beta %}<div class="metric"><span class="metric-label">Beta</span><span class="metric-value">{{ "%.2f"|format(fundamentals.beta) }}</span></div>{% endif %}
+                {% if fundamentals.profit_margin %}<div class="metric"><span class="metric-label">淨利率</span><span class="metric-value">{{ "%.1f"|format(fundamentals.profit_margin * 100) }}%</span></div>{% endif %}
+                {% if fundamentals.roe %}<div class="metric"><span class="metric-label">ROE</span><span class="metric-value">{{ "%.1f"|format(fundamentals.roe * 100) }}%</span></div>{% endif %}
+            </div>
+            {% endif %}
+            <div class="report-text">{{ fundamentals_report }}</div>
+        </section>
+
+        <!-- News & Sentiment -->
+        <div id="section-news" class="scroll-anchor"></div>
+        <section class="card">
+            <h2>新聞與情緒分析</h2>
+            <h3>社群情緒</h3>
+            <div class="report-text">{{ sentiment_report }}</div>
+            <h3>宏觀新聞</h3>
+            <div class="report-text">{{ news_report }}</div>
+        </section>
+
+        <!-- Investment Debate -->
+        <div id="section-debate" class="scroll-anchor"></div>
+        <section class="card">
+            <h2>投資辯論</h2>
+            <details class="debate-section" open>
+                <summary class="bull">多方論點 (Bull Case)</summary>
+                <div class="report-text">{{ bull_case }}</div>
+            </details>
+            <details class="debate-section" open>
+                <summary class="bear">空方論點 (Bear Case)</summary>
+                <div class="report-text">{{ bear_case }}</div>
+            </details>
+            <div class="verdict">
+                <h3>研究主管裁決</h3>
+                <div class="report-text">{{ research_manager_verdict }}</div>
+            </div>
+        </section>
+
+        <!-- Trader Decision -->
+        <div id="section-trader" class="scroll-anchor"></div>
+        <section class="card">
+            <h2>交易決策</h2>
+            <div class="report-text">{{ trader_decision }}</div>
+        </section>
+
+        <!-- Risk Assessment -->
+        <div id="section-risk" class="scroll-anchor"></div>
+        <section class="card">
+            <h2>風險評估</h2>
+            <details class="debate-section">
+                <summary>激進派觀點</summary>
+                <div class="report-text">{{ risk_aggressive }}</div>
+            </details>
+            <details class="debate-section">
+                <summary>保守派觀點</summary>
+                <div class="report-text">{{ risk_conservative }}</div>
+            </details>
+            <details class="debate-section">
+                <summary>中立派觀點</summary>
+                <div class="report-text">{{ risk_neutral }}</div>
+            </details>
+            <div class="final-decision">
+                <h3>最終決策</h3>
+                <div class="decision-badge large {{ decision_class }}">{{ final_decision }}</div>
+                <div class="report-text">{{ final_trade_decision }}</div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="main-content">
+            <p>由 TradingAgents 多代理分析系統生成 | {{ generated_at }}</p>
+            <p class="disclaimer">免責聲明：本報告僅供研究和教育用途，不構成投資建議。投資有風險，請謹慎評估。</p>
+        </div>
+    </footer>
+
+    <script>
+        // Render Plotly charts
+        const charts = {
+            'hero-price-chart': {{ price_chart | safe if price_chart else 'null' }},
+            'technical-chart': {{ technical_chart | safe if technical_chart else 'null' }},
+            'macd-chart': {{ macd_chart | safe if macd_chart else 'null' }},
+            'rsi-chart': {{ rsi_chart | safe if rsi_chart else 'null' }},
+        };
+
+        Object.entries(charts).forEach(([id, data]) => {
+            if (data) {
+                const el = document.getElementById(id);
+                if (el) {
+                    Plotly.newPlot(el, data.data, data.layout, {responsive: true});
+                }
+            }
+        });
+
+        // Sidebar scroll tracking
+        const sections = document.querySelectorAll('.scroll-anchor, #hero');
+        const sidebarLinks = document.querySelectorAll('.sidebar-link');
+
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    const id = entry.target.id;
+                    sidebarLinks.forEach(link => {
+                        link.classList.toggle('active',
+                            link.getAttribute('href') === '#' + id);
+                    });
+                }
+            });
+        }, { rootMargin: '-80px 0px -60% 0px' });
+
+        sections.forEach(section => observer.observe(section));
+
+        // Smooth scroll
+        sidebarLinks.forEach(link => {
+            link.addEventListener('click', (e) => {
+                e.preventDefault();
+                const target = document.querySelector(link.getAttribute('href'));
+                if (target) {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            });
+        });
+    </script>
+</body>
+</html>

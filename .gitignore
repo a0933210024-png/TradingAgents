@@ -217,3 +217,10 @@ __marimo__/
 
 # Cache
 **/data_cache/
+
+# TradingAgents local data
+data/
+analysis/
+eval_results/
+scripts/test_report.py
+reports/

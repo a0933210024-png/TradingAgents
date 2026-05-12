@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>分析中... {{ ticker }} | TradingAgents</title>
+    <link rel="stylesheet" href="/reports/assets/style.css">
+    <style>
+        body { display: flex; flex-direction: column; min-height: 100vh; }
+        main { flex: 1; display: flex; align-items: center; justify-content: center; }
+        .processing-card {
+            text-align: center;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 60px 48px;
+            max-width: 500px;
+            width: 100%;
+        }
+        .processing-ticker {
+            font-size: 48px;
+            font-weight: 800;
+            color: #fff;
+            letter-spacing: -2px;
+        }
+        .processing-date {
+            color: var(--text-secondary);
+            margin: 4px 0 32px;
+        }
+        /* Spinner */
+        .spinner {
+            width: 48px;
+            height: 48px;
+            border: 3px solid var(--border);
+            border-top-color: var(--accent-blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 24px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        /* Progress steps */
+        .steps {
+            text-align: left;
+            display: inline-block;
+        }
+        .step {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 0;
+            color: var(--text-muted);
+            font-size: 15px;
+            transition: color 0.3s;
+        }
+        .step.active {
+            color: var(--accent-blue);
+            font-weight: 600;
+        }
+        .step.done {
+            color: var(--accent-green);
+        }
+        .step.error {
+            color: var(--accent-red);
+        }
+        .step-icon {
+            width: 20px;
+            text-align: center;
+            font-family: monospace;
+        }
+        .elapsed {
+            margin-top: 24px;
+            color: var(--text-muted);
+            font-size: 13px;
+        }
+        .error-msg {
+            margin-top: 20px;
+            padding: 16px;
+            background: rgba(239, 83, 80, 0.1);
+            border: 1px solid var(--accent-red);
+            border-radius: 8px;
+            color: var(--accent-red);
+            font-size: 14px;
+            text-align: left;
+            display: none;
+        }
+        @media (max-width: 768px) {
+            main { padding: 0 16px; }
+            .processing-card { padding: 40px 24px; }
+            .processing-ticker { font-size: 36px; }
+            .step { font-size: 13px; gap: 8px; }
+        }
+        @media (max-width: 400px) {
+            .processing-card { padding: 32px 16px; }
+            .processing-ticker { font-size: 30px; }
+            .step { font-size: 12px; }
+            .step-icon { width: 16px; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="container-full">
+            <div class="header-content">
+                <a href="/" class="logo" style="text-decoration:none;">TradingAgents</a>
+                <div class="header-meta">分析進行中</div>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <div class="processing-card">
+            <div class="processing-ticker">{{ ticker }}</div>
+            <div class="processing-date">{{ date }}</div>
+
+            <div class="spinner" id="spinner"></div>
+
+            <div class="steps">
+                <div class="step" id="step-starting">
+                    <span class="step-icon">○</span> 初始化...
+                </div>
+                <div class="step" id="step-fetching_data">
+                    <span class="step-icon">○</span> 抓取市場數據
+                </div>
+                <div class="step" id="step-analyzing">
+                    <span class="step-icon">○</span> AI 多代理分析中（需要數分鐘）
+                </div>
+                <div class="step" id="step-generating_report">
+                    <span class="step-icon">○</span> 生成圖表報告
+                </div>
+                <div class="step" id="step-deploying">
+                    <span class="step-icon">○</span> 部署到 Vercel
+                </div>
+                <div class="step" id="step-done">
+                    <span class="step-icon">○</span> 完成！
+                </div>
+            </div>
+
+            <div class="elapsed" id="elapsed">已耗時 0 秒</div>
+            <div class="error-msg" id="error-msg"></div>
+        </div>
+    </main>
+
+    <script>
+        const taskId = "{{ task_id }}";
+        const startTime = Date.now();
+        const stepOrder = ["starting", "fetching_data", "analyzing", "generating_report", "deploying", "done"];
+
+        function updateElapsed() {
+            const secs = Math.floor((Date.now() - startTime) / 1000);
+            const mins = Math.floor(secs / 60);
+            const remSecs = secs % 60;
+            document.getElementById("elapsed").textContent =
+                mins > 0 ? `已耗時 ${mins} 分 ${remSecs} 秒` : `已耗時 ${secs} 秒`;
+        }
+
+        function updateSteps(currentStatus) {
+            const currentIdx = stepOrder.indexOf(currentStatus);
+            stepOrder.forEach((step, idx) => {
+                const el = document.getElementById("step-" + step);
+                if (!el) return;
+                const icon = el.querySelector(".step-icon");
+                el.classList.remove("active", "done");
+                if (idx < currentIdx) {
+                    el.classList.add("done");
+                    icon.textContent = "✓";
+                } else if (idx === currentIdx) {
+                    el.classList.add("active");
+                    icon.textContent = "●";
+                } else {
+                    icon.textContent = "○";
+                }
+            });
+        }
+
+        async function pollStatus() {
+            try {
+                const res = await fetch(`/status/${taskId}`);
+                const data = await res.json();
+
+                if (data.status === "done" && data.report_path) {
+                    updateSteps("done");
+                    document.getElementById("spinner").style.display = "none";
+                    setTimeout(() => {
+                        window.location.href = `/reports/${data.report_path}`;
+                    }, 1000);
+                    return;
+                }
+
+                if (data.status === "error") {
+                    updateSteps("error");
+                    document.getElementById("spinner").style.display = "none";
+                    const errEl = document.getElementById("error-msg");
+                    errEl.textContent = data.error || "分析過程發生錯誤";
+                    errEl.style.display = "block";
+                    return;
+                }
+
+                updateSteps(data.status);
+                setTimeout(pollStatus, 3000);
+            } catch (e) {
+                setTimeout(pollStatus, 5000);
+            }
+        }
+
+        setInterval(updateElapsed, 1000);
+        updateSteps("starting");
+        setTimeout(pollStatus, 2000);
+    </script>
+</body>
+</html>
