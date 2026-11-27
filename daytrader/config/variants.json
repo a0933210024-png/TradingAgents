@@ -1,0 +1,73 @@
+{
+  "base_bot": {
+    "description": "Her rules.json exactly as automated in the IBKR bot post (May 2026): all six filters, LOD-1% stop, sell 1/3 at 0.75R, stop to breakeven at 1R, then trail under 5-minute swing lows, flat at 15:51.",
+    "overrides": {}
+  },
+  "report_exits": {
+    "description": "Same entries, but the exit plan from her premarket-analyst post (June 2026): stop at the lower of PMH-1% and LOD, sell 1/3 at +1R and 1/3 at +2R, trail the last 1/3 on the 5-minute 21-EMA.",
+    "overrides": {
+      "interpretation": {
+        "exit_model": "report"
+      }
+    }
+  },
+  "no_gap_filter": {
+    "description": "Drops the 3% gap filter (D3). Her TradingView sweep (280 trades on 32 names in 30 days) traded far more often than a 3% gap filter allows, so it probably ran without it.",
+    "overrides": {
+      "daily_filters": {
+        "D3_min_gap_pct_from_prior_close": null
+      }
+    }
+  },
+  "live_change_gap": {
+    "description": "Measures the 3% 'gap' as the stock's current change from yesterday's close, the way her morning_prefilter.py does, instead of the opening gap.",
+    "overrides": {
+      "interpretation": {
+        "gap_mode": "live"
+      }
+    }
+  },
+  "full_day_rvol": {
+    "description": "RVOL read literally: today's volume so far must already be 2x the 14-day average full-day volume.",
+    "overrides": {
+      "interpretation": {
+        "rvol_mode": "full_day"
+      }
+    }
+  },
+  "bar_volume_rvol": {
+    "description": "RVOL read the way a TradingView strategy usually codes it: the breakout 5-minute bar's volume must be at least 2x the average of the last 14 bars.",
+    "overrides": {
+      "interpretation": {
+        "rvol_mode": "bar"
+      }
+    }
+  },
+  "no_gap_bar_rvol": {
+    "description": "Best guess at her TradingView sweep: no 3% gap filter and Pine-style bar RVOL. Everything else (PDH, SMA200, PMH, HOD, exits) unchanged.",
+    "overrides": {
+      "daily_filters": {
+        "D3_min_gap_pct_from_prior_close": null
+      },
+      "interpretation": {
+        "rvol_mode": "bar"
+      }
+    }
+  },
+  "control_gap_hold": {
+    "description": "CONTROL, not her strategy: buy every stock that gapped up 3%+ and closed yesterday above its 200-day SMA at 10:05, with no breakout trigger, then manage exactly like base_bot. Shows whether her breakout rules add anything over simply owning gap-ups.",
+    "overrides": {
+      "daily_filters": {
+        "D1_above_prior_day_high": false
+      },
+      "intraday_filters": {
+        "I1_above_premarket_high": false,
+        "I2_above_today_hod": false,
+        "I3_rvol_min": null
+      },
+      "time_filter": {
+        "latest_entry_et": "10:05"
+      }
+    }
+  }
+}

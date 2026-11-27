@@ -1,0 +1,24 @@
+{
+  "_comment": "Settings the backtester needs that are not in rules.json. Account values copy the .env from her IBKR bot post. Interpretation choices are documented in daytrader/README.md.",
+
+  "account": {
+    "portfolio_value_usd": 25000,
+    "max_trade_size_usd": 2500,
+    "max_trades_per_day": 5
+  },
+
+  "execution": {
+    "entry_fill": "next_bar_open",
+    "slippage_bps": 5.0,
+    "commission_per_share": 0.005,
+    "commission_min_per_order": 0.35
+  },
+
+  "interpretation": {
+    "gap_mode": "open",
+    "rvol_mode": "time_of_day",
+    "allow_reentry_same_day": true,
+    "candidate_priority": "gap_desc",
+    "exit_model": "bot"
+  }
+}
