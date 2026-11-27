@@ -1,5 +1,7 @@
 # 在 TradingView 跑多年回測（Premium 的 Deep Backtesting）
 
+> 想讓 Claude 直接在你 Mac 上操作 TradingView、自動跑完所有股票？請看 [`LOCAL_RUN.md`](LOCAL_RUN.md)。
+
 `ht_long_short_v1.pine` 是 Pine Script v6 版的多空日內策略，規則和 Python 回測（`daytrader/config/playbook_ls_v1.json`）一致。用你的 TradingView Premium 就能跑**多年的 5 分鐘歷史資料**，不需要另外付費買資料。
 
 ## 步驟
@@ -16,7 +18,7 @@
 
    `NVDA AMD TSLA META AMZN AAPL MSFT AVGO MU PLTR COIN NFLX`
 
-7. **把 CSV 交給我**：上傳到 GitHub repo 的 `research/tv_exports/` 資料夾（網頁版「Add file → Upload files」）。我會把它們合併，依年份、多空、setup 分析。
+7. **把 CSV 交給我**：上傳到 GitHub repo 的 `research/tv_exports/` 資料夾（網頁版「Add file → Upload files」）。合併分析用 `python -m daytrader.tv_import research/tv_exports`，會依年份、多空、setup 分開統計。
 
 ## 設定說明（策略的「設定」視窗）
 
