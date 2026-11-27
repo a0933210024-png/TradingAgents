@@ -84,6 +84,8 @@ def convert(xlsx: Path, out_dir: Path) -> dict:
         "short_pct_profitable": _get(ta, "Percent profitable", SHORT_PCT),
         "short_profit_factor": _get(risk, "Profit factor", SHORT),
         "commission_paid": _get(perf, "Commission paid", ALL),
+        "margin_calls": _get(risk, "Margin calls", ALL),
+        "max_position_pct": props.get("Max position % of account"),
         "buy_hold_pct": _get(perf, "Buy and hold % gain", ALL_PCT),
     }
     # sanity check: two rows (entry + exit) per closed trade
