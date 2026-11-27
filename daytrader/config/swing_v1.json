@@ -1,0 +1,64 @@
+{
+  "name": "swing_v1",
+  "description": "Humbled Trader's swing and overnight setups on daily bars. Rules are taken from her articles before testing; anything she did not specify is filled with a common, simple choice and listed under 'assumptions'.",
+  "period": {"start": "2010-01-01", "in_sample_end": "2018-12-31"},
+  "account": {
+    "start_equity": 25000,
+    "risk_pct": 1.0,
+    "max_position_pct": 20.0,
+    "overnight_position_pct": 10.0
+  },
+  "costs": {"slippage_bps": 10.0, "commission_per_share": 0.005, "commission_min": 1.0},
+  "strategies": {
+    "GS_gap_up_swing": {
+      "type": "gap_swing",
+      "source": "Premarket analyst post (Jun 2026): swing watchlist = gap >= 8%, price > $3, open > yesterday's high, open > 200-day SMA, market cap >= $800M, real catalyst. Her backtest: news PF 5.34, earnings PF 2.57. Gap-and-go post: 'when these stocks gap up and hold, they offer great follow-through the next few days as a swing'.",
+      "min_gap_pct": 8.0,
+      "min_price": 3.0,
+      "min_dollar_volume_m": 20.0,
+      "catalyst": "any",
+      "entry": "close_if_held",
+      "trail": "ema21",
+      "max_hold_days": 60,
+      "assumptions": "Market cap >= $800M approximated by 20-day average dollar volume >= $20M. Catalyst: earnings day from Yahoo's earnings calendar; any other 8%+ gap in these stocks is treated as news. Entry at the close only if the gap held (low stayed above yesterday's close and the close is in the upper half of the day's range); stop at the gap-day low; exit at the next open after a close below the 21-day EMA, or after 60 days."
+    },
+    "LB_leader_breakout": {
+      "type": "leader_breakout",
+      "source": "Use AI to level up (Jul 2026): market leader breaking out to new highs, within 25% of its 52-week high, above the 200-day MA, ADR 4-8%, $50M+ traded per day, entry on the breakout over the recent high, wide stop, hold for weeks. Enforcing the ADR 4% floor raised her win rate from 57% to 75%.",
+      "breakout_lookback": 20,
+      "within_pct_of_52w_high": 25.0,
+      "adr_min_pct": 4.0,
+      "adr_max_pct": 8.0,
+      "min_dollar_volume_m": 50.0,
+      "rs_lookback_days": 63,
+      "rs_min_percentile": 80,
+      "volume_vs_avg_min": 1.0,
+      "trail": "ema21",
+      "max_hold_days": 120,
+      "assumptions": "Breakout = daily close above the prior 20-day high (she judges candle closes, not wicks). Market leader = 3-month return in the top 20% of the universe that day. Volume at least its 20-day average. Entry at that close; stop at the breakout day's low; exit at the next open after a close below the 21-day EMA, or after 120 days."
+    },
+    "ON_overnight": {
+      "type": "overnight",
+      "source": "When to buy a stock overnight: daily candle closes above previous resistance, increasing volume (avoid stocks under ~500K shares a day), a fundamental catalyst; buy 3-4pm if it closes strong, sell into the next morning's gap or spike. Her audit: the overnight bucket won 78% of the time.",
+      "breakout_lookback": 20,
+      "volume_vs_avg_min": 1.5,
+      "min_avg_volume": 500000,
+      "min_price": 3.0,
+      "close_location_min": 0.75,
+      "catalyst": "any",
+      "exit": "next_open",
+      "assumptions": "Resistance = prior 20-day high; increasing volume = at least 1.5x the 20-day average; closing strong = close in the top 25% of the day's range. Buy at the close, sell at the next open. No stop (one night)."
+    }
+  },
+  "variants": {
+    "GS_open_entry": {"strategy": "GS_gap_up_swing", "set": {"entry": "open"}, "why": "Buy at the open instead of waiting for the gap to hold (stop = yesterday's close, i.e. the gap filled)."},
+    "GS_earnings_only": {"strategy": "GS_gap_up_swing", "set": {"catalyst": "earnings"}, "why": "Earnings catalyst only (her PF 2.57 group)."},
+    "GS_news_only": {"strategy": "GS_gap_up_swing", "set": {"catalyst": "non_earnings"}, "why": "Non-earnings gaps only (her PF 5.34 'news' group)."},
+    "GS_ema10": {"strategy": "GS_gap_up_swing", "set": {"trail": "ema10"}, "why": "Faster trailing exit."},
+    "LB_no_adr_filter": {"strategy": "LB_leader_breakout", "set": {"adr_min_pct": 0.0, "adr_max_pct": 100.0}, "why": "Her key rule removed: does the ADR 4% floor matter here too?"},
+    "LB_no_rs_filter": {"strategy": "LB_leader_breakout", "set": {"rs_min_percentile": 0}, "why": "Without the 'market leader' condition."},
+    "LB_ema10": {"strategy": "LB_leader_breakout", "set": {"trail": "ema10"}, "why": "Faster trailing exit."},
+    "ON_positive_earnings": {"strategy": "ON_overnight", "set": {"catalyst": "positive_earnings"}, "why": "Only with a positive earnings surprise as the catalyst."},
+    "ON_next_close": {"strategy": "ON_overnight", "set": {"exit": "next_close"}, "why": "Hold through the next day instead of selling at the open."}
+  }
+}

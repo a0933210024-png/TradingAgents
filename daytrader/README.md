@@ -6,6 +6,7 @@
 - 只做多（她原版的 TJL）：[`research/tjl_backtest_report.md`](../research/tjl_backtest_report.md)
 - **多空都做（5 個 setup）**：[`research/ls_backtest_report.md`](../research/ls_backtest_report.md)
 - TradingView 多年回測（Pine Script）：[`tradingview/`](tradingview/)
+- **波段 / 隔夜（日線，2010–2026）**：[`research/swing_report.md`](../research/swing_report.md)，程式在 [`swing/`](swing/)（`python -m daytrader.swing.run_swing`）
 
 ## 快速開始
 

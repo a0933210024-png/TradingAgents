@@ -1,2 +1,3 @@
 .cache/
 results/*.pkl
+results/swing/*_edge_*.csv

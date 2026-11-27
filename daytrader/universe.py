@@ -57,10 +57,56 @@ def load_sp500(refresh: bool = False) -> list[str]:
     return symbols
 
 
+SP500_DATES_FILE = UNIVERSE_DIR / "sp500_date_added.csv"
+
+
+def load_sp500_date_added(refresh: bool = False) -> pd.Series:
+    """Date each *current* S&P 500 member joined the index (Wikipedia 'Date added').
+
+    Lets a backtest use a stock only after it was actually in the index, which removes
+    the look-ahead of trading future index additions. Members that were later removed
+    are still missing (Wikipedia no longer lists them), so some survivorship bias remains.
+    """
+    if SP500_DATES_FILE.exists() and not refresh:
+        df = pd.read_csv(SP500_DATES_FILE, comment="#")
+    else:
+        html = requests.get(WIKI_SP500_URL, headers={"User-Agent": "Mozilla/5.0 (research script)"}, timeout=30).text
+        t = pd.read_html(StringIO(html), flavor="lxml")[0]
+        df = pd.DataFrame({"symbol": t["Symbol"].astype(str).map(to_yahoo),
+                           "date_added": pd.to_datetime(t["Date added"], errors="coerce").dt.date})
+        UNIVERSE_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d")
+        with open(SP500_DATES_FILE, "w") as fh:
+            fh.write(f"# S&P 500 members and the date they were added (Wikipedia, fetched {stamp})\n")
+            df.to_csv(fh, index=False)
+    return pd.Series(pd.to_datetime(df["date_added"]).values, index=df["symbol"])
+
+
+NDX_FILE = UNIVERSE_DIR / "nasdaq100.txt"
+WIKI_NDX_URL = "https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies"
+
+
+def load_nasdaq100(refresh: bool = False) -> list[str]:
+    """Current Nasdaq-100 members (cached in universes/nasdaq100.txt)."""
+    if NDX_FILE.exists() and not refresh:
+        lines = NDX_FILE.read_text().splitlines()
+        return [ln.strip() for ln in lines if ln.strip() and not ln.startswith("#")]
+    html = requests.get(WIKI_NDX_URL, headers={"User-Agent": "Mozilla/5.0 (research script)"}, timeout=30).text
+    table = next(t for t in pd.read_html(StringIO(html), flavor="lxml") if "Ticker" in t.columns)
+    symbols = sorted({to_yahoo(s) for s in table["Ticker"].astype(str)})
+    stamp = pd.Timestamp.now(tz="America/New_York").strftime("%Y-%m-%d")
+    NDX_FILE.write_text(f"# Nasdaq-100 members from Wikipedia, fetched {stamp} ({len(symbols)} symbols)\n" + "\n".join(symbols) + "\n")
+    return symbols
+
+
 def load_universe(name: str, refresh: bool = False) -> list[str]:
     name = name.lower()
     if name == "sp500":
         return load_sp500(refresh=refresh)
     if name in ("ht40", "ht_momentum40"):
         return list(HT_MOMENTUM_40)
+    if name in ("ndx", "nasdaq100"):
+        return load_nasdaq100(refresh=refresh)
+    if name == "swing":  # S&P 500 + Nasdaq-100 + her momentum list
+        return sorted(set(load_sp500(refresh)) | set(load_nasdaq100(refresh)) | set(HT_MOMENTUM_40))
     raise ValueError(f"unknown universe: {name}")
