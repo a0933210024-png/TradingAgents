@@ -82,6 +82,26 @@ def load_sp500_date_added(refresh: bool = False) -> pd.Series:
     return pd.Series(pd.to_datetime(df["date_added"]).values, index=df["symbol"])
 
 
+SP500_SECTOR_FILE = UNIVERSE_DIR / "sp500_sectors.csv"
+SECTOR_ETF = {
+    "Information Technology": "XLK", "Financials": "XLF", "Energy": "XLE", "Health Care": "XLV",
+    "Consumer Discretionary": "XLY", "Consumer Staples": "XLP", "Industrials": "XLI", "Utilities": "XLU",
+    "Materials": "XLB", "Real Estate": "XLRE", "Communication Services": "XLC",
+}
+
+
+def load_sp500_sectors(refresh: bool = False) -> pd.Series:
+    """GICS sector of each current S&P 500 member (today's classification)."""
+    if SP500_SECTOR_FILE.exists() and not refresh:
+        df = pd.read_csv(SP500_SECTOR_FILE, comment="#")
+    else:
+        html = requests.get(WIKI_SP500_URL, headers={"User-Agent": "Mozilla/5.0 (research script)"}, timeout=30).text
+        t = pd.read_html(StringIO(html), flavor="lxml")[0]
+        df = pd.DataFrame({"symbol": t["Symbol"].astype(str).map(to_yahoo), "sector": t["GICS Sector"]})
+        df.to_csv(SP500_SECTOR_FILE, index=False)
+    return pd.Series(df["sector"].values, index=df["symbol"])
+
+
 NDX_FILE = UNIVERSE_DIR / "nasdaq100.txt"
 WIKI_NDX_URL = "https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies"
 
