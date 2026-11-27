@@ -1,0 +1,255 @@
+//@version=6
+// HT Long/Short Playbook v1 (5-minute chart, US stocks, Extended Trading Hours ON)
+// Mirrors daytrader/config/playbook_ls_v1.json and the Python backtester in this repo.
+//
+// Setups (decided on the 5m bar close, filled at the next bar's open):
+//   L1 Trend Join Long   : gap up >= 3%, prior close > SMA200, close > PDH, PMH and HOD, RVOL >= 2; stop LOD-1%
+//   S1 Trend Join Short  : gap down >= 3%, prior close < SMA200 (toggle), close < PDL, PML and LOD, RVOL >= 2; stop HOD+1%
+//   L2 VWAP hold long    : gap up >= 3%, prior close > SMA200, gap still above prior close, bar dips to VWAP and closes green above it
+//   S2 VWAP reject short : gap down >= 3%, still below prior close, bar bounces into VWAP and closes red below it
+//   S3 Failed gap-up     : gap up >= 3%, close < PML, VWAP and LOD; stop HOD+1%
+// Exits (her IBKR bot, mirrored for shorts): 1/3 off at 0.75R and stop to entry -/+1%,
+// or stop to breakeven at 1R; then trail behind 5m swing points; everything flat after the 15:50 bar.
+// Not financial advice. Educational backtest only.
+
+strategy("HT Long/Short Playbook v1", shorttitle = "HT LS v1", overlay = true,
+     initial_capital = 25000, currency = currency.USD,
+     default_qty_type = strategy.fixed, default_qty_value = 1,
+     commission_type = strategy.commission.cash_per_share, commission_value = 0.005,
+     slippage = 2, pyramiding = 0, process_orders_on_close = false,
+     calc_on_every_tick = false, max_bars_back = 500)
+
+// ---------------------------------------------------------------- inputs
+grpS = "Setups"
+useL1 = input.bool(true, "L1 Trend Join Long", group = grpS)
+useL2 = input.bool(true, "L2 VWAP hold long", group = grpS)
+useS1 = input.bool(true, "S1 Trend Join Short", group = grpS)
+useS2 = input.bool(true, "S2 VWAP rejection short", group = grpS)
+useS3 = input.bool(true, "S3 Failed gap-up short", group = grpS)
+s1Trend = input.bool(true, "S1 needs prior close < SMA200", group = grpS)
+blockSSR = input.bool(true, "Skip S1/S3 while SSR (Rule 201) is active", group = grpS)
+
+grpR = "Entry rules"
+minGap = input.float(3.0, "Min opening gap %", group = grpR)
+rvolMin = input.float(2.0, "Min RVOL (L1/S1)", group = grpR)
+rvolDays = input.int(14, "RVOL lookback (days)", minval = 1, maxval = 50, group = grpR)
+minPrice = input.float(3.0, "Min price", group = grpR)
+vwapBuf = input.float(0.2, "L2/S2 stop buffer %", group = grpR)
+
+grpX = "Exits and sizing"
+partialR = input.float(0.75, "Partial exit at R", group = grpX)
+partialFrac = input.float(0.3333, "Partial fraction", group = grpX)
+beR = input.float(1.0, "Breakeven at R", group = grpX)
+acct = input.float(25000, "Account size $", group = grpX)
+riskPct = input.float(1.0, "Risk % per trade", group = grpX)
+maxPosPct = input.float(10.0, "Max position % of account", group = grpX)
+maxTradesDay = input.int(5, "Max trades per day (this symbol)", group = grpX)
+
+if not (timeframe.isintraday and timeframe.multiplier == 5)
+    runtime.error("Use a 5-minute chart with Extended Trading Hours enabled.")
+
+// ---------------------------------------------------------------- time
+tz = "America/New_York"
+minOfDay = hour(time, tz) * 60 + minute(time, tz)
+endMin = minOfDay + 5
+inPre = minOfDay >= 240 and minOfDay < 570
+inReg = minOfDay >= 570 and minOfDay < 960
+int barIdx = inReg ? math.floor((minOfDay - 570) / 5) : -1
+curDay = dayofmonth(time, tz)
+var int lastDay = -1
+newDay = curDay != lastDay
+
+// ---------------------------------------------------------------- prior-day values (no repainting)
+[pdh, pdl, pdc, pdc2, sma200] = request.security(syminfo.tickerid, "D",
+     [high[1], low[1], close[1], close[2], ta.sma(close, 200)[1]], lookahead = barmerge.lookahead_on)
+
+// ---------------------------------------------------------------- per-day state
+var float pmh = na
+var float pml = na
+var float regOpen = na
+var float hod = na
+var float lod = na
+var float hodPrev = na
+var float lodPrev = na
+var float cumV = 0.0
+var float cumPV = 0.0
+var int tradesToday = 0
+var array<float> rvHist = array.new<float>(rvolDays * 78, na)
+var array<float> rvToday = array.new<float>(78, na)
+var int rvPtr = 0
+var int rvCount = 0
+
+if newDay
+    // archive yesterday's cumulative-volume curve for the time-of-day RVOL
+    if not na(array.get(rvToday, 0))
+        for k = 0 to 77
+            array.set(rvHist, rvPtr * 78 + k, array.get(rvToday, k))
+        rvPtr := (rvPtr + 1) % rvolDays
+        rvCount := math.min(rvCount + 1, rvolDays)
+    array.fill(rvToday, na)
+    pmh := na
+    pml := na
+    regOpen := na
+    hod := na
+    lod := na
+    hodPrev := na
+    lodPrev := na
+    cumV := 0.0
+    cumPV := 0.0
+    tradesToday := 0
+
+if inPre
+    pmh := na(pmh) ? high : math.max(pmh, high)
+    pml := na(pml) ? low : math.min(pml, low)
+
+if inReg
+    if na(regOpen)
+        regOpen := open
+    hodPrev := hod
+    lodPrev := lod
+    hod := na(hod) ? high : math.max(hod, high)
+    lod := na(lod) ? low : math.min(lod, low)
+    cumV += volume
+    cumPV += hlc3 * volume
+    if barIdx >= 0 and barIdx < 78
+        array.set(rvToday, barIdx, cumV)
+
+vwapReg = cumV > 0 ? cumPV / cumV : na
+
+// time-of-day RVOL: volume so far today vs the average volume by this time over the last N days
+float rvol = na
+if inReg and rvCount >= rvolDays and barIdx >= 0 and barIdx < 78
+    float s = 0.0
+    int n = 0
+    for d = 0 to rvolDays - 1
+        float v = array.get(rvHist, d * 78 + barIdx)
+        if not na(v)
+            s += v
+            n += 1
+    if n > 0 and s > 0
+        rvol := cumV / (s / n)
+
+// confirmed 5m swing points inside today's regular session
+pl = ta.pivotlow(low, 2, 2)
+ph = ta.pivothigh(high, 2, 2)
+var float lastPL = na
+var float lastPH = na
+if newDay
+    lastPL := na
+    lastPH := na
+pivotToday = inReg and inReg[2] and dayofmonth(time[2], tz) == curDay
+if not na(pl) and pivotToday
+    lastPL := pl
+if not na(ph) and pivotToday
+    lastPH := ph
+
+// ---------------------------------------------------------------- setups
+ready = not na(pdh) and not na(pdl) and not na(pdc) and not na(regOpen) and not na(vwapReg)
+gapPct = ready ? (regOpen / pdc - 1) * 100 : 0.0
+winTJ = endMin >= 605 and endMin <= 930     // 10:05 - 15:30
+winVW = endMin >= 605 and endMin <= 840     // 10:05 - 14:00
+ssr = ready and not na(pdc2) and ((pdl <= 0.9 * pdc2) or (lod <= 0.9 * pdc))
+hasPM = not na(pmh) and not na(pml)
+hasRvol = not na(rvol)
+hasSma = not na(sma200)
+base = inReg and ready and close >= minPrice
+
+l1 = useL1 and base and winTJ and hasPM and hasRvol and hasSma and gapPct >= minGap and pdc > sma200 and
+     close > pdh and close > pmh and not na(hodPrev) and close > hodPrev and rvol >= rvolMin
+s1 = useS1 and base and winTJ and hasPM and hasRvol and gapPct <= -minGap and (not s1Trend or (hasSma and pdc < sma200)) and
+     close < pdl and close < pml and not na(lodPrev) and close < lodPrev and rvol >= rvolMin and not (blockSSR and ssr)
+l2 = useL2 and base and winVW and hasSma and gapPct >= minGap and pdc > sma200 and lod > pdc and
+     low <= vwapReg and close > vwapReg and close > open
+s2 = useS2 and base and winVW and gapPct <= -minGap and hod < pdc and
+     high >= vwapReg and close < vwapReg and close < open
+s3 = useS3 and base and winVW and hasPM and gapPct >= minGap and close < pml and close < vwapReg and
+     not na(lodPrev) and close < lodPrev and not (blockSSR and ssr)
+
+// ---------------------------------------------------------------- position state
+var float rPlan = na
+var float curStop = na
+var int posState = 0      // 0 = before breakeven, 1 = breakeven (no partial), 2 = partial taken
+var string posTag = ""
+
+// manage an open position on this bar's close
+if strategy.position_size != 0
+    float ep = strategy.position_avg_price
+    int dir = strategy.position_size > 0 ? 1 : -1
+    if not inReg or barIdx >= 76
+        strategy.close_all(comment = "EOD")
+    else
+        float move = (close - ep) * dir
+        if posState == 0
+            if move >= beR * rPlan
+                curStop := dir == 1 ? math.max(curStop, ep) : math.min(curStop, ep)
+                posState := 1
+            else if move >= partialR * rPlan
+                int pq = math.max(1, math.ceil(math.abs(strategy.position_size) * partialFrac - 0.000000001))
+                strategy.close(dir == 1 ? "L" : "S", qty = pq, comment = posTag + " partial")
+                float be1 = ep * (1 - dir * 0.01)
+                curStop := dir == 1 ? math.max(curStop, be1) : math.min(curStop, be1)
+                posState := 2
+        else
+            if dir == 1 and not na(lastPL) and lastPL > curStop
+                curStop := math.max(curStop, lastPL - 0.01)
+            if dir == -1 and not na(lastPH) and lastPH < curStop
+                curStop := math.min(curStop, lastPH + 0.01)
+        if dir == 1
+            strategy.exit("LX", from_entry = "L", stop = curStop, comment_loss = posTag + " stop")
+        else
+            strategy.exit("SX", from_entry = "S", stop = curStop, comment_loss = posTag + " stop")
+
+// new entries (only when flat)
+if strategy.position_size == 0 and inReg and barIdx < 76 and tradesToday < maxTradesDay
+    int dirNew = 0
+    float stp = na
+    string tag = ""
+    if l1
+        dirNew := 1
+        stp := lod * 0.99
+        tag := "L1"
+    else if l2
+        dirNew := 1
+        stp := math.min(low, low[1]) * (1 - vwapBuf / 100)
+        tag := "L2"
+    else if s1
+        dirNew := -1
+        stp := hod * 1.01
+        tag := "S1"
+    else if s2
+        dirNew := -1
+        stp := math.max(high, high[1]) * (1 + vwapBuf / 100)
+        tag := "S2"
+    else if s3
+        dirNew := -1
+        stp := hod * 1.01
+        tag := "S3"
+    if dirNew != 0
+        float rr = (close - stp) * dirNew
+        if rr > 0
+            int q = math.floor(math.min(acct * riskPct / 100 / rr, acct * maxPosPct / 100 / close))
+            if q >= 1
+                rPlan := rr
+                curStop := stp
+                posState := 0
+                posTag := tag
+                tradesToday += 1
+                if dirNew == 1
+                    strategy.entry("L", strategy.long, qty = q, comment = tag)
+                    strategy.exit("LX", from_entry = "L", stop = stp, comment_loss = tag + " stop")
+                else
+                    strategy.entry("S", strategy.short, qty = q, comment = tag)
+                    strategy.exit("SX", from_entry = "S", stop = stp, comment_loss = tag + " stop")
+
+lastDay := curDay
+
+// ---------------------------------------------------------------- visuals
+plot(inReg ? vwapReg : na, "VWAP (regular session)", color = color.orange, style = plot.style_linebr)
+plot(strategy.position_size != 0 ? curStop : na, "Stop", color = color.red, style = plot.style_linebr)
+plot(inReg ? pmh : na, "PMH", color = color.new(color.green, 60), style = plot.style_linebr)
+plot(inReg ? pml : na, "PML", color = color.new(color.red, 60), style = plot.style_linebr)
+
+var table info = table.new(position.top_right, 1, 1)
+if barstate.islast
+    string msg = hasPM ? "HT LS v1" : "Turn on Extended Trading Hours (ETH): L1/S1/S3 need the premarket high/low"
+    table.cell(info, 0, 0, msg, text_color = color.white, bgcolor = color.new(color.blue, 30))

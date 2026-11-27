@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from daytrader.engine import DayBars, Simulator, run_backtest
+from daytrader.engine import Simulator, run_backtest
 from daytrader.features import N_REG_BARS, build_features, entry_signals
 from daytrader.params import load_params
 
@@ -67,11 +67,6 @@ def default_regular(gap_open=105.0):
 
 def features_for(intra, daily):
     return build_features(intra, daily, FLAT_PROFILE, 14, vol_ratio=1.0)
-
-
-def bars_from(feat, params):
-    sig = entry_signals(feat, params).to_numpy()
-    return DayBars.from_frame(feat, sig, "rvol_tod")
 
 
 # ---------------------------------------------------------------------------

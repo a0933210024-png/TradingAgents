@@ -93,6 +93,7 @@ def build_features(
 
     pre_mask = (mins >= PRE_START_MIN) & (mins < REG_START_MIN)
     pmh = intra.loc[pre_mask, "High"].groupby(dates[pre_mask]).max()
+    pml = intra.loc[pre_mask, "Low"].groupby(dates[pre_mask]).min()
 
     reg_mask = (mins >= REG_START_MIN) & (mins < REG_END_MIN)
     reg = intra.loc[reg_mask, ["Open", "High", "Low", "Close", "Volume"]].copy()
@@ -105,23 +106,39 @@ def build_features(
     reg["hod_prev"] = g["High"].cummax()
     reg["hod_prev"] = reg.groupby("date", sort=False)["hod_prev"].shift(1)
     reg["lod"] = g["Low"].cummin()
+    reg["lod_prev"] = reg.groupby("date", sort=False)["lod"].shift(1)
+    reg["hod"] = g["High"].cummax()
     reg["cumvol"] = g["Volume"].cumsum()
     reg["pmh"] = reg["date"].map(pmh)
+    reg["pml"] = reg["date"].map(pml)
+    # regular-session VWAP (typical price), resets at 09:30
+    pv = (reg["High"] + reg["Low"] + reg["Close"]) / 3.0 * reg["Volume"]
+    reg["vwap"] = pv.groupby(reg["date"], sort=False).cumsum() / reg["cumvol"].replace(0, np.nan)
+    # opening range = first 30 minutes (09:30-10:00), known from the 09:55 bar's close on
+    first6 = reg["bar_idx"] < 6
+    reg["or_high"] = reg["date"].map(reg.loc[first6, "High"].groupby(reg.loc[first6, "date"]).max())
+    reg["or_low"] = reg["date"].map(reg.loc[first6, "Low"].groupby(reg.loc[first6, "date"]).min())
+    reg.loc[reg["bar_idx"] < 5, ["or_high", "or_low"]] = np.nan
 
     # prior trading day's daily values
     dly = daily.sort_index()
     ctx = pd.DataFrame(
         {
             "pdh": dly["High"],
+            "pdl": dly["Low"],
             "prev_close": dly["Close"],
+            "prev2_close": dly["Close"].shift(1),
             "sma200": dly["Close"].rolling(200, min_periods=200).mean(),
+            "sma50": dly["Close"].rolling(50, min_periods=50).mean(),
+            "sma20": dly["Close"].rolling(20, min_periods=20).mean(),
             "adv": dly["Volume"].rolling(rvol_lookback_days, min_periods=rvol_lookback_days).mean(),
             "daily_close_same_day": dly["Close"],
         }
     )
     days = pd.DatetimeIndex(sorted(reg["date"].unique()))
     pos = ctx.index.searchsorted(days, side="left") - 1
-    prior = ctx.iloc[np.clip(pos, 0, None)][["pdh", "prev_close", "sma200", "adv"]].copy()
+    prior_cols = ["pdh", "pdl", "prev_close", "prev2_close", "sma200", "sma50", "sma20", "adv"]
+    prior = ctx.iloc[np.clip(pos, 0, None)][prior_cols].copy()
     prior.index = days
     prior.loc[pos < 0] = np.nan
     prior_date = pd.Series(ctx.index[np.clip(pos, 0, None)], index=days)
@@ -137,6 +154,9 @@ def build_features(
     reg["complete_day"] = (reg["n_bars"] == N_REG_BARS) & (reg["first_idx"] == 0) & reg["data_ok"]
 
     reg["gap_open"] = reg["open_today"] / reg["prev_close"] - 1.0
+    # SEC Rule 201 short-sale restriction: a 10% drop vs the prior close triggers it for
+    # the rest of the day and the next day (shorts may then only sell above the bid).
+    reg["ssr_active"] = (reg["pdl"] <= 0.9 * reg["prev2_close"]) | (reg["lod"] <= 0.9 * reg["prev_close"])
     reg["chg"] = reg["Close"] / reg["prev_close"] - 1.0
 
     if vol_ratio is None:

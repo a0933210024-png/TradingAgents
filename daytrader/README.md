@@ -2,15 +2,18 @@
 
 這個模組獨立於 TradingAgents 主框架，用來回測 Humbled Trader 公開的 **Trend Join Long（TJL）** 日內策略，之後也會用來測我們自己改良的版本。
 
-最新結果見 [`research/tjl_backtest_report.md`](../research/tjl_backtest_report.md)。
+最新結果：
+- 只做多（她原版的 TJL）：[`research/tjl_backtest_report.md`](../research/tjl_backtest_report.md)
+- **多空都做（5 個 setup）**：[`research/ls_backtest_report.md`](../research/ls_backtest_report.md)
+- TradingView 多年回測（Pine Script）：[`tradingview/`](tradingview/)
 
 ## 快速開始
 
 ```bash
 pip install yfinance pandas numpy lxml requests
-python -m daytrader.run_backtest                 # 下載/更新資料並跑全部變體
-python -m daytrader.run_backtest --variants base_bot --universes ht40
-python -m pytest tests/test_daytrader_tjl.py     # 單元測試
+python -m daytrader.run_backtest                 # 只做多 TJL：下載/更新資料並跑全部變體
+python -m daytrader.run_playbook                 # 多空 playbook：各 setup、只做多、只做空、合併
+python -m pytest tests/test_daytrader_tjl.py tests/test_daytrader_shorts.py   # 單元測試
 ```
 
 ## 檔案
@@ -26,6 +29,10 @@ python -m pytest tests/test_daytrader_tjl.py     # 單元測試
 | `engine.py` | 逐根 K 的投組模擬：進場、停損、部分出場、保本、移動停損、強制平倉、部位與次數上限 |
 | `metrics.py` | 勝率、PF、平均 R、回撤、bootstrap 信賴區間、分組統計 |
 | `run_backtest.py` | 一鍵執行，輸出 `research/tjl_backtest_tables.md` 和 `results/*.csv` |
+| `config/playbook_ls_v1.json` | 多空 playbook：5 個 setup（L1、L2、S1、S2、S3）、組合、變體 |
+| `setups.py` | 各 setup 的進場訊號和初始停損（多空都有） |
+| `run_playbook.py` | 跑多空 playbook，輸出 `research/ls_backtest_tables.md` |
+| `tradingview/ht_long_short_v1.pine` | 同一套規則的 Pine Script v6，給 TradingView Deep Backtesting 用 |
 
 ## 執行模型（模仿她的 IBKR bot）
 

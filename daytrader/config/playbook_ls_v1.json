@@ -1,0 +1,87 @@
+{
+  "name": "ls_v1",
+  "description": "Long/short playbook v1 built from Humbled Trader's published setups. Rules were fixed before testing and not tuned on the 60-day sample. All setups use her bot's exit plan (1/3 at 0.75R, breakeven at 1R, swing-point trail, flat 15:51), mirrored for shorts. Order = priority when one stock triggers two setups on the same bar.",
+  "regime": "none",
+  "setups": [
+    {
+      "id": "L1_trend_join_long",
+      "type": "tjl",
+      "side": "long",
+      "description": "Her rules.json: gap up >=3%, prior close above SMA200, breaks PDH, PMH and the high of day, RVOL >=2; stop LOD-1%."
+    },
+    {
+      "id": "S1_trend_join_short",
+      "type": "tjs",
+      "side": "short",
+      "min_gap_pct": 3.0,
+      "trend_filter": "below_sma200",
+      "rvol_min": 2.0,
+      "window": ["10:05", "15:30"],
+      "stop_buffer_pct": 1.0,
+      "block_on_ssr": true,
+      "description": "Exact mirror of L1: gap down >=3%, prior close below SMA200, breaks PDL, PML and the low of day, RVOL >=2; stop HOD+1%. Skipped while the short-sale restriction (SSR) is active, because a breakdown entry has to hit the bid."
+    },
+    {
+      "id": "L2_vwap_hold_long",
+      "type": "vwap_long",
+      "side": "long",
+      "min_gap_pct": 3.0,
+      "trend_filter": "above_sma200",
+      "require_gap_hold": true,
+      "window": ["10:05", "14:00"],
+      "stop_buffer_pct": 0.2,
+      "description": "Her A+ gap-up long: gap up >=3% on a bullish daily chart, the gap still holding above yesterday's close, and a 5m bar dips into VWAP and closes green back above it. Stop just under the low of that bar and the bar before."
+    },
+    {
+      "id": "S2_vwap_reject_short",
+      "type": "vwap_short",
+      "side": "short",
+      "min_gap_pct": 3.0,
+      "trend_filter": "none",
+      "require_gap_hold": true,
+      "window": ["10:05", "14:00"],
+      "stop_buffer_pct": 0.2,
+      "block_on_ssr": false,
+      "description": "Her gap-down rule ('don't chase the low, wait for the bounce'): gap down >=3%, still below yesterday's close, a 5m bar bounces into VWAP and closes red back below it. Stop just above the high of that bar and the bar before. Allowed under SSR because it sells into a bounce."
+    },
+    {
+      "id": "S3_failed_gap_up_short",
+      "type": "gap_fade_short",
+      "side": "short",
+      "min_gap_pct": 3.0,
+      "trend_filter": "none",
+      "window": ["10:05", "14:00"],
+      "stop_buffer_pct": 1.0,
+      "block_on_ssr": true,
+      "description": "Her failed gap-up ('gap and crap') short: a gap up >=3% that breaks below the premarket low, VWAP and the low of day. Stop HOD+1%."
+    }
+  ],
+  "portfolios": {
+    "all": ["L1_trend_join_long", "L2_vwap_hold_long", "S1_trend_join_short", "S2_vwap_reject_short", "S3_failed_gap_up_short"],
+    "long_only": ["L1_trend_join_long", "L2_vwap_hold_long"],
+    "short_only": ["S1_trend_join_short", "S2_vwap_reject_short", "S3_failed_gap_up_short"],
+    "tj_long_short": ["L1_trend_join_long", "S1_trend_join_short"],
+    "L1": ["L1_trend_join_long"],
+    "L2": ["L2_vwap_hold_long"],
+    "S1": ["S1_trend_join_short"],
+    "S2": ["S2_vwap_reject_short"],
+    "S3": ["S3_failed_gap_up_short"]
+  },
+  "variants": {
+    "s1_no_trend_filter": {
+      "description": "S1 without the SMA200 condition, so it can also short hot stocks that are still above their 200-day average.",
+      "setups": {"S1_trend_join_short": {"trend_filter": "none"}}
+    },
+    "spy_regime_switch": {
+      "description": "Longs only when SPY closed above its 20-day average the day before; shorts only when it closed below.",
+      "regime": "spy_sma20_switch"
+    },
+    "ssr_ignored": {
+      "description": "Pretends breakdown shorts can always be entered (ignores Rule 201). For measuring what SSR costs, not for trading.",
+      "setups": {
+        "S1_trend_join_short": {"block_on_ssr": false},
+        "S3_failed_gap_up_short": {"block_on_ssr": false}
+      }
+    }
+  }
+}
