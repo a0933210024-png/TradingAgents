@@ -43,7 +43,7 @@ def read_tv_trades(path: Path) -> pd.DataFrame:
     c_time = _find(cols, r"date")
     c_price = _find(cols, r"^price")
     c_qty = _find(cols, r"contracts", r"qty", r"quantity", r"position size", exclude=("value",))
-    c_pnl = _find(cols, r"net p&l", r"^profit", r"p&l", exclude=("%", "cum"))
+    c_pnl = _find(cols, r"net p&l", r"net pnl", r"^profit", r"p&l", exclude=("%", "cum"))
     missing = [n for n, c in [("trade #", c_no), ("type", c_type), ("date/time", c_time), ("price", c_price)] if c is None]
     if missing:
         raise ValueError(f"{path.name}: cannot find columns {missing} in {cols}")

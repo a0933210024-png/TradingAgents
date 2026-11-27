@@ -15,7 +15,7 @@
 strategy("HT Long/Short Playbook v1", shorttitle = "HT LS v1", overlay = true,
      initial_capital = 25000, currency = currency.USD,
      default_qty_type = strategy.fixed, default_qty_value = 1,
-     commission_type = strategy.commission.cash_per_share, commission_value = 0.005,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 0.005,
      slippage = 2, pyramiding = 0, process_orders_on_close = false,
      calc_on_every_tick = false, max_bars_back = 500)
 
