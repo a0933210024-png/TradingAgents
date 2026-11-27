@@ -84,6 +84,49 @@ def equity_from_daily(trades: pd.DataFrame, calendar: pd.DatetimeIndex, ret_col:
     return (1 + daily).cumprod() * start_eq
 
 
+def robustness_sections(cand: pd.DataFrame, mk, cal: pd.DatetimeIndex) -> list[str]:
+    """Honest checks: pick buckets on 2010-2018 only, test them on 2019 onward; dose-response of the fade."""
+    md = []
+    t = cand[cand["side"] != 0]
+    ins, oos = t[t["date"] <= IS_END], t[t["date"] > IS_END]
+    chosen = [b for b, g in ins.groupby("bucket")
+              if (st := ret_stats(g["ret_open"]))["n"] >= 100 and st["avg_%"] > 0.10 and st["t_stat"] > 1.5]
+    o = oos[oos["bucket"].isin(chosen)]
+    rows = {"chosen buckets, all": ret_stats(o["ret_open"])}
+    rows.update({b: ret_stats(g["ret_open"]) for b, g in o.groupby("bucket")})
+    tb = pd.DataFrame(rows).T
+    tb.index.name = "2019- results of rules chosen on 2010-2018"
+    md.append("\n## 5. Out-of-sample check: buckets chosen on 2010-2018 (avg > 0.10%, t > 1.5, n >= 100), traded 2019 onward\n")
+    md.append(md_table(tb))
+    oos_cal = cal[cal > pd.Timestamp(IS_END)]
+    picks = o.assign(ag=o["gap_pct"].abs()).sort_values(["date", "ag"], ascending=[True, False]).groupby("date").head(2)
+    eq = equity_from_daily(picks, oos_cal, "ret_open", alloc=0.5, start_eq=25_000)
+    spy = mk.adj_close["SPY"].reindex(oos_cal).ffill()
+    ps, sp = perf_stats(eq), perf_stats(spy / spy.iloc[0] * 25_000)
+    corr = np.corrcoef(eq.pct_change().fillna(0), spy.pct_change().fillna(0))[0, 1]
+    md.append(f"\nTop 2 a day from those buckets, 50% of equity, 2019 onward: CAGR {ps['cagr_%']:.2f}%, max DD "
+              f"{ps['max_dd_%']:.1f}%, Sharpe {ps['sharpe']:.2f}, correlation with SPY {corr:.2f}. "
+              f"SPY: CAGR {sp['cagr_%']:.2f}%, max DD {sp['max_dd_%']:.1f}%, Sharpe {sp['sharpe']:.2f}.\n")
+    nonews = cand[(cand["gap_pct"] > 0) & ~cand["earnings"]
+                  & ~cand[[k for k in cand.columns if k.startswith("sec_")]].any(axis=1)]
+    dose = nonews.groupby(pd.cut(nonews["run5_pct"], [-100, 0, 5, 10, 20, 1000]), observed=True)["ret_o2c_short"].apply(
+        lambda r: pd.Series(ret_stats(r))).unstack()
+    dose.index = dose.index.astype(str)
+    dose.index.name = "gap up with no news: short at open, by run in the 5 days before"
+    md.append("\n## 6. Dose-response: the bigger the run before a no-news gap up, the better the short\n")
+    md.append(md_table(dose))
+    fade = cand[cand["bucket"] == "UP on air after a run -> short"]
+    by_year = fade.groupby(fade["date"].dt.year)["ret_open"].agg(["size", "mean"]).T
+    by_year.index = ["trades", "avg_%"]
+    md.append("\n### 'UP on air after a run -> short' by year\n")
+    md.append(md_table(by_year))
+    vix = fade.groupby(np.where(fade["vix_prev"] >= 25, "VIX >= 25", "VIX < 25"))["ret_open"].apply(
+        lambda r: pd.Series(ret_stats(r))).unstack()
+    md.append("\n### 'UP on air after a run -> short' by VIX\n")
+    md.append(md_table(vix))
+    return md
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=str(ROOT / "research" / "premarket_tables.md"))
@@ -168,6 +211,7 @@ def main() -> None:
     yr = pd.DataFrame({best: yearly_returns(curves[best]), "buy&hold SPY": yearly_returns(spy_eq)})
     md.append(f"\n### Returns by year (%): best watchlist by Sharpe ({best}) vs SPY\n")
     md.append(md_table(yr.round(1), nd=1))
+    md += robustness_sections(cand, mk, cal)
     pd.DataFrame(curves).to_csv(RESULTS / "watchlist_equity.csv")
     Path(args.out).write_text("\n".join(md) + "\n")
     print(f"wrote {args.out} in {time.time() - t0:.0f}s")

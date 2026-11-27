@@ -1,3 +1,4 @@
 .cache/
 results/*.pkl
 results/swing/*_edge_*.csv
+results/premarket/candidates.csv
